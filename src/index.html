@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rätsel Generator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="i18n.js"></script>
+<script src="sudoku.js"></script>
+<script src="vocab.js"></script>
+<script src="wordsearch.js"></script>
+<script src="emoji.js"></script>
+<script src="nonogram.js"></script>
+<script src="pyramid.js"></script>
+<script src="pdfgen.js"></script>
+<style>
+  /* ── Reset & base ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  /* Buttons/Textfelder erben die Seitenschrift (Electron nutzt sonst die System-Standardschrift) */
+  button, textarea, input, select { font-family: inherit; }
+
+  :root {
+    --bg:          #0f0f1a;
+    --surface:     rgba(255,255,255,0.04);
+    --surface2:    rgba(255,255,255,0.08);
+    --border:      rgba(255,255,255,0.10);
+    --accent:      #7c6af7;
+    --accent2:     #4ecdc4;
+    --accent3:     #ff6b6b;
+    --text:        #e8e8f0;
+    --text-dim:    rgba(232,232,240,0.5);
+    --given:       #e8e8f0;
+    --solved:      #ff6b6b;
+    --radius:      16px;
+    --radius-sm:   10px;
+    --shadow:      0 8px 32px rgba(0,0,0,0.4);
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ── Traffic-light drag area ── */
+  #titlebar {
+    -webkit-app-region: drag;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+  }
+  #titlebar span {
+    -webkit-app-region: no-drag;
+    margin-left: 80px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-dim);
+    letter-spacing: 0.04em;
+  }
+
+  /* ── Layout ── */
+  #app {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    grid-template-rows: 40px 1fr;
+    height: 100vh;
+  }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    grid-row: 1 / 3;
+    background: rgba(255,255,255,0.03);
+    border-right: 1px solid var(--border);
+    padding: 56px 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    overflow-y: auto;
+  }
+
+  .logo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .logo-icon {
+    font-size: 38px;
+    line-height: 1;
+  }
+  .logo h1 {
+    font-size: 20px;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .logo p {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+
+  .section-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+
+  /* Difficulty selector */
+  .diff-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .diff-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    padding: 10px 8px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    transition: all 0.18s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .diff-btn .stars { font-size: 10px; }
+  .diff-btn:hover { background: var(--surface2); border-color: var(--accent); }
+  .diff-btn.active {
+    background: linear-gradient(135deg, rgba(124,106,247,0.25), rgba(78,205,196,0.15));
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(124,106,247,0.3);
+  }
+
+  /* Count selector */
+  .count-row {
+    display: flex;
+    gap: 6px;
+  }
+  .count-btn {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 8px 4px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    transition: all 0.18s;
+  }
+  .count-btn:hover { background: var(--surface2); border-color: var(--accent2); }
+  .count-btn.active {
+    background: rgba(78,205,196,0.2);
+    border-color: var(--accent2);
+    color: var(--accent2);
+  }
+
+  /* Generate button */
+  #btn-generate {
+    background: linear-gradient(135deg, var(--accent), #9b59b6);
+    border: none;
+    border-radius: var(--radius);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 14px;
+    cursor: pointer;
+    letter-spacing: 0.04em;
+    transition: all 0.2s;
+    box-shadow: 0 4px 16px rgba(124,106,247,0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  #btn-generate:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 24px rgba(124,106,247,0.55);
+  }
+  #btn-generate:active { transform: translateY(0); }
+  #btn-generate:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* Export button */
+  #btn-export {
+    background: linear-gradient(135deg, #27ae60, var(--accent2));
+    border: none;
+    border-radius: var(--radius);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 12px;
+    cursor: pointer;
+    letter-spacing: 0.04em;
+    transition: all 0.2s;
+    box-shadow: 0 4px 16px rgba(39,174,96,0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  #btn-export:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 24px rgba(39,174,96,0.45);
+  }
+  #btn-export:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .sidebar-spacer { flex: 1; }
+
+  .stats-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.7;
+  }
+  .stats-box strong { color: var(--accent2); }
+
+  /* ── Main content ── */
+  #main {
+    grid-column: 2;
+    grid-row: 2;
+    overflow-y: auto;
+    padding: 24px 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Status bar */
+  #status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text-dim);
+    height: 28px;
+  }
+  #status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 0.3s;
+  }
+  #status-dot.ready   { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); }
+  #status-dot.working { background: #f39c12; animation: pulse 0.8s infinite; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* Preview toggle */
+  .view-toggle {
+    display: flex;
+    gap: 0;
+    margin-left: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .view-btn {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    padding: 6px 14px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .view-btn.active { background: var(--surface2); color: var(--text); }
+
+  /* Grid container */
+  #puzzles-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+  }
+
+  /* Puzzle card */
+  .puzzle-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    transition: transform 0.2s, box-shadow 0.2s;
+    animation: fadeIn 0.35s ease both;
+  }
+  .puzzle-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+    border-color: rgba(124,106,247,0.3);
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .card-header {
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+  .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .card-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 20px;
+    letter-spacing: 0.05em;
+  }
+  .badge-easy   { background: rgba(78,205,196,0.2); color: var(--accent2); }
+  .badge-medium { background: rgba(243,156,18,0.2); color: #f39c12; }
+  .badge-hard   { background: rgba(231,76,60,0.15); color: #e74c3c; }
+  .badge-expert { background: rgba(124,106,247,0.2); color: var(--accent); }
+
+  .sudoku-canvas-wrap {
+    padding: 12px;
+    display: flex;
+    justify-content: center;
+  }
+
+  canvas.sudoku-preview {
+    border-radius: 8px;
+  }
+
+  /* ── Mode select ── */
+  .mode-select {
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a0a0b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    padding: 10px 34px 10px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    color-scheme: dark;
+  }
+  #theme-select { margin-bottom: 2px; }
+  .mode-select:hover { border-color: var(--accent2); }
+  .mode-select:focus { outline: none; border-color: var(--accent); }
+
+
+  /* ── Wortsuche ── */
+  #level-info { display: none; margin-top: 8px; font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+  #ws-options { display: none; }
+  #nono-options { display: none; }
+  #custom-words-wrap { display: none; margin-top: 10px; }
+  #custom-words {
+    width: 100%;
+    min-height: 96px;
+    resize: vertical;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #custom-words:focus { outline: none; border-color: var(--accent); }
+  #custom-words::placeholder { color: var(--text-dim); }
+  .hint { font-size: 10px; color: var(--text-dim); margin-top: 6px; line-height: 1.5; }
+
+  #puzzles-grid.ws { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+  .wlang-switch {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+    margin-bottom: 20px;
+  }
+  .wlang-btn {
+    flex: 1;
+    background: none;
+    border: none;
+    border-radius: 8px;
+    color: var(--text-dim);
+    padding: 7px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .wlang-btn:hover { color: var(--text); }
+  .wlang-btn.active {
+    background: linear-gradient(135deg, rgba(124,106,247,0.3), rgba(78,205,196,0.18));
+    color: #fff;
+  }
+  .ws-words { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 14px; }
+  .ws-chip {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 3px 8px;
+    border-radius: 20px;
+    background: var(--surface2);
+    color: var(--text-dim);
+  }
+
+  /* Empty state */
+  #empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    gap: 16px;
+    color: var(--text-dim);
+    min-height: 400px;
+  }
+  #empty-state .icon { font-size: 64px; opacity: 0.4; }
+  #empty-state h2 { font-size: 20px; font-weight: 700; color: var(--text); opacity: 0.7; }
+  #empty-state p  { font-size: 13px; text-align: center; max-width: 280px; line-height: 1.6; }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: rgba(26,26,46,0.95);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 24px;
+    font-size: 13px;
+    font-weight: 600;
+    backdrop-filter: blur(20px);
+    box-shadow: var(--shadow);
+    transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    z-index: 999;
+    pointer-events: none;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  #toast.success { border-color: rgba(39,174,96,0.5); color: #2ecc71; }
+  #toast.error   { border-color: rgba(231,76,60,0.5);  color: #e74c3c; }
+</style>
+</head>
+<body>
+
+<div id="titlebar">
+  <span data-i18n="app.title">Rätsel Generator</span>
+</div>
+
+<div id="app">
+
+  <!-- ── Sidebar ── -->
+  <aside id="sidebar">
+    <div class="logo">
+      <div class="logo-icon" id="logo-icon"><svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#7c6af7" stroke-linecap="round"><rect x="3" y="3" width="32" height="32" rx="4" stroke-width="2.5"/><path d="M13.7 3v32M24.3 3v32M3 13.7h32M3 24.3h32" stroke-width="1.5" stroke-opacity=".7"/></svg></div>
+      <h1 data-i18n="app.title">Rätsel Generator</h1>
+      <p id="logo-sub">SUDOKU</p>
+    </div>
+
+    <div>
+      <div class="section-label" data-i18n="label.mode">Rätselart</div>
+      <select id="mode-select" class="mode-select">
+        <option value="sudoku" data-i18n="mode.sudoku">Sudoku</option>
+        <option value="wordsearch" data-i18n="mode.wordsearch">Wortsuche</option>
+        <option value="nonogram" data-i18n="mode.nonogram">Nonogramm</option>
+        <option value="pyramid" data-i18n="mode.pyramid">Zahlenpyramide</option>
+      </select>
+    </div>
+
+    <div>
+      <div class="section-label" data-i18n="label.difficulty">Schwierigkeit</div>
+      <div class="diff-grid">
+        <button class="diff-btn" data-diff="supereasy"><span data-i18n="diff.supereasy">Super Einfach</span><span class="stars" data-i18n="level" data-n="1">Stufe 1</span></button>
+        <button class="diff-btn active" data-diff="easy"><span data-i18n="diff.easy">Einfach</span><span class="stars" data-i18n="level" data-n="2">Stufe 2</span></button>
+        <button class="diff-btn" data-diff="medium"><span data-i18n="diff.medium">Mittel</span><span class="stars" data-i18n="level" data-n="3">Stufe 3</span></button>
+        <button class="diff-btn" data-diff="hard"><span data-i18n="diff.hard">Schwer</span><span class="stars" data-i18n="level" data-n="4">Stufe 4</span></button>
+        <button class="diff-btn" data-diff="expert"><span data-i18n="diff.expert">Experte</span><span class="stars" data-i18n="level" data-n="5">Stufe 5</span></button>
+        <button class="diff-btn" data-diff="superhard"><span data-i18n="diff.superhard">Super Schwer</span><span class="stars" data-i18n="level" data-n="6">Stufe 6</span></button>
+      </div>
+      <div id="level-info"></div>
+    </div>
+
+    <div id="nono-options">
+      <div class="section-label" data-i18n="label.nonostyle">Motiv</div>
+      <select id="nono-style" class="mode-select">
+        <option value="motif" data-i18n="nonostyle.motif" selected>Smileys (zufällig)</option>
+        <option value="random" data-i18n="nonostyle.random">Zufallsmuster (schwerer)</option>
+      </select>
+    </div>
+
+    <div id="ws-options">
+      <div class="section-label" data-i18n="label.wordlang">Sprache der Wörter</div>
+      <div class="wlang-switch">
+        <button class="wlang-btn active" data-wlang="de" data-i18n="wlang.de">Deutsch</button>
+        <button class="wlang-btn" data-wlang="en" data-i18n="wlang.en">Englisch</button>
+      </div>
+      <div class="section-label" data-i18n="label.theme">Thema</div>
+      <select id="theme-select" class="mode-select">
+        <option value="gemischt" data-i18n="theme.gemischt">Gemischt</option>
+        <optgroup label="Klassiker" data-i18n-label="group.classic">
+          <option value="tiere" data-i18n="theme.tiere" selected>Tiere</option>
+          <option value="natur" data-i18n="theme.natur">Natur</option>
+          <option value="essen" data-i18n="theme.essen">Essen</option>
+          <option value="berufe" data-i18n="theme.berufe">Berufe</option>
+          <option value="sport" data-i18n="theme.sport">Sport</option>
+        </optgroup>
+        <optgroup label="Alltag und Freizeit" data-i18n-label="group.more">
+          <option value="haushalt" data-i18n="theme.haushalt">Haushalt</option>
+          <option value="kleidung" data-i18n="theme.kleidung">Kleidung</option>
+          <option value="garten" data-i18n="theme.garten">Garten</option>
+          <option value="verkehr" data-i18n="theme.verkehr">Verkehr</option>
+          <option value="reisen" data-i18n="theme.reisen">Reisen</option>
+          <option value="feste" data-i18n="theme.feste">Feste</option>
+          <option value="musik" data-i18n="theme.musik">Musik</option>
+          <option value="schule" data-i18n="theme.schule">Schule</option>
+          <option value="koerper" data-i18n="theme.koerper">Körper</option>
+          <option value="weltraum" data-i18n="theme.weltraum">Weltraum</option>
+        </optgroup>
+        <option value="custom" data-i18n="theme.custom">Eigene Wörter</option>
+      </select>
+      <div id="custom-words-wrap">
+        <textarea id="custom-words" spellcheck="false" data-i18n-ph="custom.placeholder" placeholder="Ein Wort pro Zeile oder mit Komma getrennt"></textarea>
+        <div class="hint" data-i18n="custom.hint">Umlaute sind erlaubt, ß wird zu SS. Das Gitter wächst automatisch mit, bis alle Wörter passen.</div>
+      </div>
+    </div>
+
+    <button id="btn-generate" data-i18n="btn.generate">Rätsel generieren</button>
+
+    <button id="btn-export" disabled data-i18n="btn.export">Als PDF exportieren</button>
+
+    <div class="sidebar-spacer"></div>
+
+    <div class="stats-box" id="stats-box"></div>
+  </aside>
+
+  <!-- ── Main ── -->
+  <main id="main">
+    <div id="status-bar">
+      <div id="status-dot"></div>
+      <span id="status-text"></span>
+      <div class="view-toggle">
+        <button class="view-btn active" data-view="puzzle" data-i18n="view.puzzle">Rätsel</button>
+        <button class="view-btn" data-view="solution" data-i18n="view.solution">Lösungen</button>
+      </div>
+    </div>
+
+    <div id="puzzles-grid"></div>
+
+    <div id="empty-state">
+      <div class="icon"><svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><circle cx="32" cy="32" r="26"/><circle cx="32" cy="32" r="16"/><circle cx="32" cy="32" r="6"/></svg></div>
+      <h2 data-i18n="empty.title">Willkommen!</h2>
+      <p data-i18n-html="empty.text"></p>
+    </div>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+const SUDOKU_COUNT = 4; // Sudoku: fest 4 Rätsel pro PDF
+const WS_COUNT = 1;     // Wortsuche: fest 1 Rätsel pro PDF
+const NONO_COUNT = 1;   // Nonogramm: fest 1 Rätsel pro PDF
+const PYR_COUNT = 4;    // Zahlenpyramide: fest 4 Rätsel pro PDF
+let state = {
+  mode: 'sudoku', // 'sudoku' | 'wordsearch'
+  difficulty: 'easy',
+  puzzles: [],    // [{puzzle, solution}, ...]
+  view: 'puzzle', // 'puzzle' | 'solution'
+  theme: 'tiere',
+  nonoStyle: 'motif', // Nonogramm-Motiv: 'motif' (Smileys/Emojis) | 'random' (Zufallsmuster)
+  wordLang: 'de', // Sprache der Wörter im Wortsuchrätsel: 'de' | 'en'
+  ws: { puzzles: [], difficulty: 'easy' },
+  nono: { puzzles: [], difficulty: 'easy' },
+  pyr: { puzzles: [], difficulty: 'easy' },
+  stats: { sudoku: null, wordsearch: null, nonogram: null, pyramid: null },
+  status: { type: '', key: 'status.ready', vars: {} },
+};
+const tr = (key, vars, lang) => I18N.t(key, vars, lang);
+
+const diffLabel = k => tr('diff.' + k);
+const badgeClass = {
+  supereasy: 'badge-easy',
+  easy:      'badge-easy',
+  medium:    'badge-medium',
+  hard:      'badge-hard',
+  expert:    'badge-expert',
+  superhard: 'badge-expert',
+};
+
+// ── UI helpers ─────────────────────────────────────────────────────────────
+function setStatus(type, key, vars = {}) {
+  state.status = { type, key, vars };
+  renderStatus();
+}
+function renderStatus() {
+  const { type, key, vars } = state.status;
+  document.getElementById('status-dot').className = type;
+  document.getElementById('status-text').textContent = tr(key, vars);
+}
+
+function showToast(msg, type = 'success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `show ${type}`;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.className = ''; }, 2800);
+}
+
+// ── Sudoku canvas renderer ─────────────────────────────────────────────────
+function renderSudokuCanvas(puzzle, solution, showSolution) {
+  const canvas = document.createElement('canvas');
+  const size = 270;
+  const cell = size / 9;
+  canvas.width = size;
+  canvas.height = size;
+  canvas.className = 'sudoku-preview';
+  const ctx = canvas.getContext('2d');
+
+  // Box shading
+  for (let br = 0; br < 3; br++) {
+    for (let bc = 0; bc < 3; bc++) {
+      ctx.fillStyle = (br + bc) % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0)';
+      ctx.fillRect(bc * 3 * cell, br * 3 * cell, 3 * cell, 3 * cell);
+    }
+  }
+
+  // Numbers
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const val = showSolution ? solution[r][c] : puzzle[r][c];
+      if (val === 0) continue;
+      const x = c * cell + cell / 2;
+      const y = r * cell + cell / 2;
+      const isGiven = puzzle[r][c] !== 0;
+      if (showSolution && !isGiven) {
+        ctx.fillStyle = '#ff6b6b';
+        ctx.font = `bold ${Math.round(cell * 0.52)}px Georgia, serif`;
+      } else {
+        ctx.fillStyle = '#e8e8f0';
+        ctx.font = `bold ${Math.round(cell * 0.56)}px Georgia, serif`;
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(val), x, y);
+    }
+  }
+
+  // Grid lines
+  for (let i = 0; i <= 9; i++) {
+    const thick = i % 3 === 0;
+    ctx.strokeStyle = thick ? 'rgba(232,232,240,0.7)' : 'rgba(232,232,240,0.18)';
+    ctx.lineWidth = thick ? 1.8 : 0.6;
+    ctx.beginPath(); ctx.moveTo(0, i * cell); ctx.lineTo(size, i * cell); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, size); ctx.stroke();
+  }
+
+  return canvas;
+}
+
+// ── Render puzzle cards ────────────────────────────────────────────────────
+function renderCards() {
+  if (state.mode === 'wordsearch') { renderWordSearchCards(); return; }
+  if (state.mode === 'nonogram') { renderNonogramCards(); return; }
+  if (state.mode === 'pyramid') { renderPyramidCards(); return; }
+  const grid = document.getElementById('puzzles-grid');
+  const empty = document.getElementById('empty-state');
+  grid.innerHTML = '';
+
+  if (state.puzzles.length === 0) {
+    empty.style.display = 'flex';
+    return;
+  }
+  empty.style.display = 'none';
+
+  const showSolution = state.view === 'solution';
+
+  state.puzzles.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'puzzle-card';
+    card.style.animationDelay = `${i * 0.06}s`;
+
+    const label = diffLabel(state.difficulty);
+    const badge = badgeClass[state.difficulty];
+
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="card-title">${tr(showSolution ? 'card.solution' : 'card.puzzle')} ${i + 1}</span>
+        <span class="card-badge ${badge}">${label}</span>
+      </div>
+      <div class="sudoku-canvas-wrap"></div>
+    `;
+
+    const wrap = card.querySelector('.sudoku-canvas-wrap');
+    wrap.appendChild(renderSudokuCanvas(p.puzzle, p.solution, showSolution));
+    grid.appendChild(card);
+  });
+}
+
+// ── Generate ───────────────────────────────────────────────────────────────
+document.getElementById('btn-generate').addEventListener('click', () => {
+  if (state.mode === 'wordsearch') { generateWordSearch(); return; }
+  if (state.mode === 'nonogram') { generateNonogram(); return; }
+  if (state.mode === 'pyramid') { generatePyramid(); return; }
+  const btn = document.getElementById('btn-generate');
+  btn.disabled = true;
+  setStatus('working', 'status.generating');
+
+  // Use setTimeout so UI can repaint before blocking work
+  setTimeout(() => {
+    const puzzles = [];
+    for (let i = 0; i < SUDOKU_COUNT; i++) {
+      puzzles.push(window.SudokuEngine.generate(state.difficulty));
+    }
+    state.puzzles = puzzles;
+    renderCards();
+
+    const clueMap = { supereasy: 50, easy: 42, medium: 38, hard: 30, expert: 25, superhard: 22 };
+    state.stats.sudoku = { n: SUDOKU_COUNT, diff: state.difficulty, clues: clueMap[state.difficulty] };
+    renderStats();
+
+    document.getElementById('btn-export').disabled = false;
+    btn.disabled = false;
+    setStatus('ready', 'status.ready.n', { n: SUDOKU_COUNT });
+    showToast(tr('toast.generated', { n: SUDOKU_COUNT }));
+  }, 50);
+});
+
+// ── Export PDF ─────────────────────────────────────────────────────────────
+document.getElementById('btn-export').addEventListener('click', async () => {
+  if (state.mode === 'wordsearch') { exportWordSearch(); return; }
+  if (state.mode === 'nonogram') { exportNonogram(); return; }
+  if (state.mode === 'pyramid') { exportPyramid(); return; }
+  if (state.puzzles.length === 0) return;
+  setStatus('working', 'status.pdf.working');
+
+  setTimeout(async () => {
+    try {
+      const { jsPDF } = window.jspdf;
+      const buffer = window.PdfGen.generate(state.puzzles, diffLabel(state.difficulty), jsPDF, state.difficulty);
+      const arr = new Uint8Array(buffer);
+
+      const diffSlug = state.difficulty;
+      const name = `sudoku_${diffSlug}_${SUDOKU_COUNT}x_${Date.now()}.pdf`;
+
+      const result = await window.electronAPI.savePDF(Array.from(arr), name, I18N.lang);
+      if (result.success) {
+        showToast(tr('toast.pdf.saved'), 'success');
+        setStatus('ready', 'status.pdf.done');
+      } else {
+        if (result.canceled) {
+          showToast(tr('toast.pdf.cancel'), 'error');
+          setStatus('ready', 'status.ready');
+        } else {
+          showToast(tr('toast.pdf.fail', { e: result.error || tr('err.unknown') }), 'error');
+          setStatus('ready', 'status.error');
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.pdf.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+  }, 50);
+});
+
+// ── Difficulty buttons ─────────────────────────────────────────────────────
+document.querySelectorAll('.diff-btn[data-diff]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.diff-btn[data-diff]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.difficulty = btn.dataset.diff;
+    updateLevelInfo();
+  });
+});
+
+// ── View toggle ────────────────────────────────────────────────────────────
+document.querySelectorAll('.view-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.view = btn.dataset.view;
+    renderCards();
+  });
+});
+
+// ── Wortsuche ──────────────────────────────────────────────────────────────
+function updateLevelInfo() {
+  if (state.mode === 'nonogram') {
+    document.getElementById('level-info').textContent = tr('level.info.nono', { s: window.NonogramEngine.info(state.difficulty).size });
+    return;
+  }
+  if (state.mode === 'pyramid') {
+    const pi = window.PyramidEngine.info(state.difficulty);
+    document.getElementById('level-info').textContent = tr('level.info.pyramid', { r: pi.rows, b: pi.bricks });
+    return;
+  }
+  const i = window.WordSearchEngine.info(state.difficulty);
+  document.getElementById('level-info').textContent =
+    tr('level.info', { s: i.size, w: i.words, d: tr('dirs.' + i.dirCount) });
+}
+
+function renderStats() {
+  const ws = state.mode === 'wordsearch';
+  const d = state.stats[state.mode];
+  let html;
+  if (!d) {
+    html = tr('stats.empty.' + state.mode);
+  } else if (state.mode === 'nonogram') {
+    html = tr('stats.nonogram', { n: d.n, d: diffLabel(d.diff), s: d.size });
+  } else if (state.mode === 'pyramid') {
+    html = tr('stats.pyramid', { n: d.n, d: diffLabel(d.diff), r: d.rows });
+  } else if (ws) {
+    html = tr('stats.wordsearch', {
+      n: d.n, theme: tr('theme.' + d.themeId), s: d.size, w: d.words,
+      skipped: d.skipped.length ? tr('stats.skipped', { list: d.skipped.join(', ') }) : '',
+    });
+  } else {
+    html = tr('stats.sudoku', { n: d.n, d: diffLabel(d.diff), c: d.clues });
+  }
+  document.getElementById('stats-box').innerHTML = html;
+}
+
+function renderWordSearchCanvas(p, showSolution) {
+  const css = 400;
+  const dpr = window.devicePixelRatio || 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = css * dpr;
+  canvas.height = css * dpr;
+  canvas.style.width = css + 'px';
+  canvas.style.height = css + 'px';
+  canvas.className = 'sudoku-preview';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const n = p.size, cell = css / n;
+  const inWord = new Set();
+  p.placed.forEach(w => {
+    for (let i = 0; i < w.word.length; i++) inWord.add((w.row + w.dr * i) * n + (w.col + w.dc * i));
+  });
+
+  if (showSolution) {
+    ctx.lineCap = 'round';
+    ctx.lineWidth = cell * 0.72;
+    ctx.strokeStyle = 'rgba(255,107,107,0.38)';
+    p.placed.forEach(w => {
+      const L = w.word.length - 1;
+      ctx.beginPath();
+      ctx.moveTo((w.col + 0.5) * cell, (w.row + 0.5) * cell);
+      ctx.lineTo((w.col + w.dc * L + 0.5) * cell, (w.row + w.dr * L + 0.5) * cell);
+      ctx.stroke();
+    });
+  }
+
+  ctx.font = `600 ${Math.round(cell * 0.5)}px -apple-system, 'Helvetica Neue', sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const found = inWord.has(r * n + c);
+      ctx.fillStyle = showSolution ? (found ? '#ff8f8f' : 'rgba(232,232,240,0.35)') : '#e8e8f0';
+      ctx.fillText(p.grid[r][c], (c + 0.5) * cell, (r + 0.5) * cell + 1);
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(232,232,240,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(0.75, 0.75, css - 1.5, css - 1.5);
+  return canvas;
+}
+
+function renderWordSearchCards() {
+  const grid = document.getElementById('puzzles-grid');
+  const empty = document.getElementById('empty-state');
+  grid.innerHTML = '';
+  const list = state.ws.puzzles;
+  if (list.length === 0) { empty.style.display = 'flex'; return; }
+  empty.style.display = 'none';
+
+  const showSolution = state.view === 'solution';
+  const badge = badgeClass[state.ws.difficulty];
+
+  list.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'puzzle-card';
+    card.style.animationDelay = `${i * 0.06}s`;
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="card-title">${tr(showSolution ? 'card.solution' : 'card.puzzle', null, p.lang)} ${i + 1} · ${tr('theme.' + p.themeId, null, p.lang)}</span>
+        <span class="card-badge ${badge}">${tr('diff.' + state.ws.difficulty, null, p.lang)}</span>
+      </div>
+      <div class="sudoku-canvas-wrap"></div>
+      <div class="ws-words">${p.words.map(w => `<span class="ws-chip">${w}</span>`).join('')}</div>
+    `;
+    card.querySelector('.sudoku-canvas-wrap').appendChild(renderWordSearchCanvas(p, showSolution));
+    grid.appendChild(card);
+  });
+}
+
+function generateWordSearch() {
+  const btn = document.getElementById('btn-generate');
+  const customText = document.getElementById('custom-words').value;
+  if (state.theme === 'custom' && window.WordSearchEngine.parseCustom(customText).length === 0) {
+    showToast(tr('toast.nowords'), 'error');
+    return;
+  }
+  btn.disabled = true;
+  setStatus('working', 'status.generating.ws');
+
+  setTimeout(() => {
+    try {
+      const puzzles = [];
+      const avoid = new Set();
+      for (let i = 0; i < WS_COUNT; i++) {
+        const p = window.WordSearchEngine.generate({
+          difficulty: state.difficulty, theme: state.theme, customWords: customText, avoid, lang: state.wordLang,
+        });
+        if (!p) throw new Error(tr('err.nowords'));
+        p.words.forEach(w => avoid.add(w));
+        puzzles.push(p);
+      }
+      state.ws = { puzzles, difficulty: state.difficulty };
+      renderCards();
+
+      const first = puzzles[0];
+      const skipped = [...new Set(puzzles.flatMap(p => p.skipped))];
+      state.stats.wordsearch = {
+        n: puzzles.length, themeId: first.themeId, size: first.size, words: first.words.length, skipped,
+      };
+      renderStats();
+      document.getElementById('btn-export').disabled = false;
+      setStatus('ready', 'status.ready.n', { n: puzzles.length });
+      showToast(skipped.length
+        ? tr('toast.skipped', { n: skipped.length })
+        : tr('toast.generated', { n: puzzles.length }), skipped.length ? 'error' : 'success');
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.gen.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+    btn.disabled = false;
+  }, 50);
+}
+
+async function exportWordSearch() {
+  if (state.ws.puzzles.length === 0) return;
+  setStatus('working', 'status.pdf.working');
+  setTimeout(async () => {
+    try {
+      const { jsPDF } = window.jspdf;
+      const buffer = window.PdfGen.generateWordSearch(state.ws.puzzles, diffLabel(state.ws.difficulty), jsPDF, state.ws.difficulty);
+      const name = `wortsuche_${state.ws.difficulty}_${state.ws.puzzles.length}x_${Date.now()}.pdf`;
+      const result = await window.electronAPI.savePDF(Array.from(new Uint8Array(buffer)), name, I18N.lang);
+      if (result.success) {
+        showToast(tr('toast.pdf.saved'), 'success');
+        setStatus('ready', 'status.pdf.done');
+      } else {
+        if (result.canceled) {
+          showToast(tr('toast.pdf.cancel'), 'error');
+          setStatus('ready', 'status.ready');
+        } else {
+          showToast(tr('toast.pdf.fail', { e: result.error || tr('err.unknown') }), 'error');
+          setStatus('ready', 'status.error');
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.pdf.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+  }, 50);
+}
+
+// ── Nonogramm ──────────────────────────────────────────────────────────────
+function renderNonogramCanvas(p, showSolution) {
+  const css = 440;
+  const dpr = window.devicePixelRatio || 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = css * dpr; canvas.height = css * dpr;
+  canvas.style.width = css + 'px'; canvas.style.height = css + 'px';
+  canvas.className = 'sudoku-preview';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const n = p.size;
+  const cw = Math.max(...p.rowClues.map(c => c.length));   // Spalten für die Zeilenhinweise
+  const rh = Math.max(...p.colClues.map(c => c.length));   // Zeilen für die Spaltenhinweise
+  const cell = Math.min(css / (n + cw), css / (n + rh));
+  const gx = cw * cell, gy = rh * cell;
+
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ctx.fillRect(0, gy, gx, n * cell);
+  ctx.fillRect(gx, 0, n * cell, gy);
+
+  if (showSolution) {
+    ctx.fillStyle = '#e8e8f0';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (p.solution[r][c]) ctx.fillRect(gx + c * cell + 1, gy + r * cell + 1, cell - 2, cell - 2);
+    }
+  }
+
+  ctx.fillStyle = '#e8e8f0';
+  ctx.font = `600 ${Math.round(cell * 0.55)}px -apple-system, 'Helvetica Neue', sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  p.rowClues.forEach((clue, r) => {
+    clue.forEach((v, k) => ctx.fillText(String(v), (cw - clue.length + k + 0.5) * cell, gy + (r + 0.5) * cell + 1));
+  });
+  p.colClues.forEach((clue, c) => {
+    clue.forEach((v, k) => ctx.fillText(String(v), gx + (c + 0.5) * cell, (rh - clue.length + k + 0.5) * cell + 1));
+  });
+
+  for (let i = 0; i <= n; i++) {
+    const thick = i % 5 === 0;
+    ctx.strokeStyle = thick ? 'rgba(232,232,240,0.7)' : 'rgba(232,232,240,0.22)';
+    ctx.lineWidth = thick ? 1.6 : 0.7;
+    ctx.beginPath(); ctx.moveTo(gx, gy + i * cell); ctx.lineTo(gx + n * cell, gy + i * cell); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx + i * cell, gy); ctx.lineTo(gx + i * cell, gy + n * cell); ctx.stroke();
+  }
+  return canvas;
+}
+
+function renderNonogramCards() {
+  const grid = document.getElementById('puzzles-grid');
+  const empty = document.getElementById('empty-state');
+  grid.innerHTML = '';
+  const list = state.nono.puzzles;
+  if (list.length === 0) { empty.style.display = 'flex'; return; }
+  empty.style.display = 'none';
+
+  const showSolution = state.view === 'solution';
+  const badge = badgeClass[state.nono.difficulty];
+  list.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'puzzle-card';
+    card.style.animationDelay = `${i * 0.06}s`;
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="card-title">${tr(showSolution ? 'card.solution' : 'card.puzzle')} ${i + 1} · ${p.size} × ${p.size}${showSolution && p.motifName ? ' · ' + p.motifName : ''}</span>
+        <span class="card-badge ${badge}">${diffLabel(state.nono.difficulty)}</span>
+      </div>
+      <div class="sudoku-canvas-wrap"></div>
+    `;
+    card.querySelector('.sudoku-canvas-wrap').appendChild(renderNonogramCanvas(p, showSolution));
+    grid.appendChild(card);
+  });
+}
+
+function generateNonogram() {
+  const btn = document.getElementById('btn-generate');
+  btn.disabled = true;
+  setStatus('working', 'status.generating.no');
+  setTimeout(() => {
+    try {
+      const puzzles = [];
+      for (let i = 0; i < NONO_COUNT; i++) {
+        const p = window.NonogramEngine.generate(state.difficulty, { style: state.nonoStyle });
+        if (!p) throw new Error(tr('err.unknown'));
+        puzzles.push(p);
+      }
+      state.nono = { puzzles, difficulty: state.difficulty };
+      renderCards();
+      state.stats.nonogram = { n: puzzles.length, diff: state.difficulty, size: puzzles[0].size };
+      renderStats();
+      document.getElementById('btn-export').disabled = false;
+      setStatus('ready', 'status.ready.n', { n: puzzles.length });
+      showToast(tr('toast.generated', { n: puzzles.length }));
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.gen.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+    btn.disabled = false;
+  }, 50);
+}
+
+async function exportNonogram() {
+  if (state.nono.puzzles.length === 0) return;
+  setStatus('working', 'status.pdf.working');
+  setTimeout(async () => {
+    try {
+      const { jsPDF } = window.jspdf;
+      const buffer = window.PdfGen.generateNonogram(state.nono.puzzles, diffLabel(state.nono.difficulty), jsPDF, state.nono.difficulty);
+      const name = `nonogramm_${state.nono.difficulty}_${state.nono.puzzles.length}x_${Date.now()}.pdf`;
+      const result = await window.electronAPI.savePDF(Array.from(new Uint8Array(buffer)), name, I18N.lang);
+      if (result.success) {
+        showToast(tr('toast.pdf.saved'), 'success');
+        setStatus('ready', 'status.pdf.done');
+      } else if (result.canceled) {
+        showToast(tr('toast.pdf.cancel'), 'error');
+        setStatus('ready', 'status.ready');
+      } else {
+        showToast(tr('toast.pdf.fail', { e: result.error || tr('err.unknown') }), 'error');
+        setStatus('ready', 'status.error');
+      }
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.pdf.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+  }, 50);
+}
+
+// ── Zahlenpyramide ─────────────────────────────────────────────────────────
+function renderPyramidCanvas(p, showSolution) {
+  const css = 300;
+  const dpr = window.devicePixelRatio || 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = css * dpr; canvas.height = css * dpr;
+  canvas.style.width = css + 'px'; canvas.style.height = css + 'px';
+  canvas.className = 'sudoku-preview';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const n = p.rows;
+  const maxDigits = String(p.solution[0][0]).length;
+  const bw = Math.min((css - 8) / n, 60);
+  const bh = Math.min(bw * 0.62, (css - 8) / n);
+  const top = (css - bh * n) / 2;
+  const left = (css - bw * n) / 2;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c <= r; c++) {
+      const x = left + (n - 1 - r) * bw / 2 + c * bw;
+      const y = top + r * bh;
+      const given = p.given[r][c] !== null;
+      ctx.fillStyle = given ? 'rgba(124,106,247,0.22)' : 'rgba(255,255,255,0.04)';
+      ctx.fillRect(x + 1, y + 1, bw - 2, bh - 2);
+      ctx.strokeStyle = 'rgba(232,232,240,0.5)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 1, y + 1, bw - 2, bh - 2);
+      if (given || showSolution) {
+        ctx.fillStyle = given ? '#e8e8f0' : '#ff6b6b';
+        const digits = String(p.solution[r][c]).length;
+        const fs = Math.min(bh * 0.55, (bw - 6) / (digits * 0.62));
+        ctx.font = `bold ${Math.round(fs)}px Georgia, serif`;
+        ctx.fillText(String(p.solution[r][c]), x + bw / 2, y + bh / 2 + 1);
+      }
+    }
+  }
+  return canvas;
+}
+
+function renderPyramidCards() {
+  const grid = document.getElementById('puzzles-grid');
+  const empty = document.getElementById('empty-state');
+  grid.innerHTML = '';
+  const list = state.pyr.puzzles;
+  if (list.length === 0) { empty.style.display = 'flex'; return; }
+  empty.style.display = 'none';
+
+  const showSolution = state.view === 'solution';
+  const badge = badgeClass[state.pyr.difficulty];
+  list.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'puzzle-card';
+    card.style.animationDelay = `${i * 0.06}s`;
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="card-title">${tr(showSolution ? 'card.solution' : 'card.puzzle')} ${i + 1}</span>
+        <span class="card-badge ${badge}">${diffLabel(state.pyr.difficulty)}</span>
+      </div>
+      <div class="sudoku-canvas-wrap"></div>
+    `;
+    card.querySelector('.sudoku-canvas-wrap').appendChild(renderPyramidCanvas(p, showSolution));
+    grid.appendChild(card);
+  });
+}
+
+function generatePyramid() {
+  const btn = document.getElementById('btn-generate');
+  btn.disabled = true;
+  setStatus('working', 'status.generating.pyr');
+  setTimeout(() => {
+    try {
+      const puzzles = [];
+      for (let i = 0; i < PYR_COUNT; i++) puzzles.push(window.PyramidEngine.generate(state.difficulty));
+      state.pyr = { puzzles, difficulty: state.difficulty };
+      renderCards();
+      state.stats.pyramid = { n: puzzles.length, diff: state.difficulty, rows: puzzles[0].rows };
+      renderStats();
+      document.getElementById('btn-export').disabled = false;
+      setStatus('ready', 'status.ready.n', { n: puzzles.length });
+      showToast(tr('toast.generated', { n: puzzles.length }));
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.gen.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+    btn.disabled = false;
+  }, 50);
+}
+
+async function exportPyramid() {
+  if (state.pyr.puzzles.length === 0) return;
+  setStatus('working', 'status.pdf.working');
+  setTimeout(async () => {
+    try {
+      const { jsPDF } = window.jspdf;
+      const buffer = window.PdfGen.generatePyramid(state.pyr.puzzles, diffLabel(state.pyr.difficulty), jsPDF, state.pyr.difficulty);
+      const name = `zahlenpyramide_${state.pyr.difficulty}_${state.pyr.puzzles.length}x_${Date.now()}.pdf`;
+      const result = await window.electronAPI.savePDF(Array.from(new Uint8Array(buffer)), name, I18N.lang);
+      if (result.success) {
+        showToast(tr('toast.pdf.saved'), 'success');
+        setStatus('ready', 'status.pdf.done');
+      } else if (result.canceled) {
+        showToast(tr('toast.pdf.cancel'), 'error');
+        setStatus('ready', 'status.ready');
+      } else {
+        showToast(tr('toast.pdf.fail', { e: result.error || tr('err.unknown') }), 'error');
+        setStatus('ready', 'status.error');
+      }
+    } catch (e) {
+      console.error(e);
+      showToast(tr('toast.pdf.err', { e: e.message }), 'error');
+      setStatus('ready', 'status.error');
+    }
+  }, 50);
+}
+
+// Themen-Buttons
+document.getElementById('theme-select').addEventListener('change', e => {
+  state.theme = e.target.value;
+  document.getElementById('custom-words-wrap').style.display = state.theme === 'custom' ? 'block' : 'none';
+});
+
+// Modus-Umschalter
+const LOGO_SUDOKU = '<svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#7c6af7" stroke-linecap="round"><rect x="3" y="3" width="32" height="32" rx="4" stroke-width="2.5"/><path d="M13.7 3v32M24.3 3v32M3 13.7h32M3 24.3h32" stroke-width="1.5" stroke-opacity=".7"/></svg>';
+const LOGO_NONO = '<svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#f7b955" stroke-linecap="round"><rect x="3" y="3" width="32" height="32" rx="4" stroke-width="2.5"/><path d="M14 3v32M3 14h32" stroke-width="1.5" stroke-opacity=".7"/><rect x="17" y="17" width="7" height="7" fill="#f7b955" stroke="none"/><rect x="24" y="24" width="7" height="7" fill="#f7b955" stroke="none"/><rect x="17" y="24" width="7" height="7" fill="#f7b955" stroke="none"/></svg>';
+const LOGO_PYR = '<svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#ff7a90" stroke-linecap="round" stroke-linejoin="round"><rect x="14.5" y="4" width="9" height="8" rx="1.5" stroke-width="2.2"/><rect x="9.5" y="14" width="9" height="8" rx="1.5" stroke-width="2.2"/><rect x="19.5" y="14" width="9" height="8" rx="1.5" stroke-width="2.2"/><rect x="4.5" y="24" width="9" height="8" rx="1.5" stroke-width="2.2"/><rect x="14.5" y="24" width="9" height="8" rx="1.5" stroke-width="2.2"/><rect x="24.5" y="24" width="9" height="8" rx="1.5" stroke-width="2.2"/></svg>';
+const LOGO_WS = '<svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#4ecdc4" stroke-linecap="round"><circle cx="16" cy="16" r="11" stroke-width="2.5"/><path d="M24.5 24.5L34 34" stroke-width="3.5"/><path d="M11 16h10M16 11v10" stroke-width="1.5" stroke-opacity=".7"/></svg>';
+function setMode(mode) {
+  state.mode = mode;
+  const ws = mode === 'wordsearch';
+  const no = mode === 'nonogram';
+  const py = mode === 'pyramid';
+  document.getElementById('mode-select').value = mode;
+  document.getElementById('ws-options').style.display = ws ? 'block' : 'none';
+  document.getElementById('nono-options').style.display = no ? 'block' : 'none';
+  document.getElementById('level-info').style.display = (ws || no || py) ? 'block' : 'none';
+  document.getElementById('puzzles-grid').classList.toggle('ws', ws || no);
+  document.getElementById('logo-icon').innerHTML = ws ? LOGO_WS : (no ? LOGO_NONO : (py ? LOGO_PYR : LOGO_SUDOKU));
+  document.getElementById('logo-sub').textContent = tr('sub.' + mode);
+  renderStats();
+  const count = (ws ? state.ws.puzzles : (no ? state.nono.puzzles : (py ? state.pyr.puzzles : state.puzzles))).length;
+  document.getElementById('btn-export').disabled = count === 0;
+  if (count > 0) setStatus('ready', 'status.ready.n', { n: count });
+  else setStatus('', 'status.ready');
+  if (ws || no || py) updateLevelInfo();
+  renderCards();
+}
+document.getElementById('mode-select').addEventListener('change', e => setMode(e.target.value));
+document.getElementById('nono-style').addEventListener('change', e => { state.nonoStyle = e.target.value; });
+
+// Sprache der Wörter (merkt sich die Auswahl)
+const WORDLANG_KEY = 'raetsel-generator-wordlang';
+try { if (localStorage.getItem(WORDLANG_KEY) === 'en') state.wordLang = 'en'; } catch (e) { /* Standard: Deutsch */ }
+function showWordLang() {
+  document.querySelectorAll('.wlang-btn').forEach(b => b.classList.toggle('active', b.dataset.wlang === state.wordLang));
+}
+document.querySelectorAll('.wlang-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.wordLang = btn.dataset.wlang;
+    try { localStorage.setItem(WORDLANG_KEY, state.wordLang); } catch (e) { /* ignorieren */ }
+    showWordLang();
+  });
+});
+
+// Start
+I18N.apply();
+showWordLang();
+updateLevelInfo();
+renderStats();
+renderStatus();
+renderCards();
+</script>
+</body>
+</html>

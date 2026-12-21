@@ -1,0 +1,42 @@
+{
+  "name": "raetsel-generator",
+  "version": "1.9.4",
+  "description": "Rätsel Generator – Sudoku und Wortsuche als druckfertige PDFs für Anfänger bis Profi",
+  "main": "src/main.js",
+  "author": "Gerd",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --mac",
+    "build:dmg": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.gerd.raetsel-generator",
+    "productName": "Raetsel Generator",
+    "mac": {
+      "category": "public.app-category.games",
+      "icon": "assets/icon.icns",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "dmg": {
+      "title": "Raetsel Generator",
+      "background": null,
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "node_modules/**/*"
+    ]
+  }
+}
